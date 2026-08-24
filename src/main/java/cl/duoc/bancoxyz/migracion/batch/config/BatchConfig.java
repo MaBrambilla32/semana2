@@ -5,27 +5,38 @@ import cl.duoc.bancoxyz.migracion.batch.model.CuentaAnual;
 import cl.duoc.bancoxyz.migracion.batch.model.CuentaEntity;
 import cl.duoc.bancoxyz.migracion.batch.model.Transaccion;
 import cl.duoc.bancoxyz.migracion.batch.model.TransaccionEntity;
+
 import cl.duoc.bancoxyz.migracion.batch.processor.CustomSkipListener;
 import cl.duoc.bancoxyz.migracion.batch.processor.EstadoCuentaWriter;
 import cl.duoc.bancoxyz.migracion.batch.processor.EstadosCuentaProcessor;
 import cl.duoc.bancoxyz.migracion.batch.processor.InteresesProcessor;
+import cl.duoc.bancoxyz.migracion.batch.processor.RendimientoJobListener;
 import cl.duoc.bancoxyz.migracion.batch.processor.TransaccionProcessor;
+
 import jakarta.persistence.EntityManagerFactory;
+
 import org.springframework.batch.core.Job;
 import org.springframework.batch.core.Step;
+
 import org.springframework.batch.core.job.builder.JobBuilder;
 import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.batch.core.step.builder.StepBuilder;
+
 import org.springframework.batch.item.database.JpaItemWriter;
 import org.springframework.batch.item.database.builder.JpaItemWriterBuilder;
+
 import org.springframework.batch.item.file.FlatFileItemReader;
 import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
 import org.springframework.batch.item.file.mapping.BeanWrapperFieldSetMapper;
+
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.task.TaskExecutor;
+
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+
 import org.springframework.transaction.PlatformTransactionManager;
 
 @Configuration
@@ -37,12 +48,16 @@ public class BatchConfig {
 
     @Bean
     public TaskExecutor taskExecutor() {
+
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-        executor.setCorePoolSize(3);                  // 3 hilos mínimos[cite: 1, 3]
-        executor.setMaxPoolSize(3);                   // 3 hilos máximos paralelos[cite: 1, 3]
-        executor.setQueueCapacity(25);                // Capacidad de la cola de espera
-        executor.setThreadNamePrefix("Batch-Thread-");// Prefijo identificador en logs
+
+        executor.setCorePoolSize(3);
+        executor.setMaxPoolSize(3);
+        executor.setQueueCapacity(25);
+        executor.setThreadNamePrefix("Batch-Thread-");
+
         executor.initialize();
+
         return executor;
     }
 
@@ -52,15 +67,22 @@ public class BatchConfig {
 
     @Bean
     public FlatFileItemReader<Transaccion> transaccionItemReader() {
+
         return new FlatFileItemReaderBuilder<Transaccion>()
                 .name("transaccionReader")
-                .resource(new ClassPathResource("data/semana_2/transacciones.csv"))
+                .resource(
+                        new ClassPathResource(
+                                "data/semana_2/transacciones.csv"
+                        )
+                )
                 .delimited()
                 .names("id", "fecha", "monto", "tipo")
                 .linesToSkip(1)
-                .fieldSetMapper(new BeanWrapperFieldSetMapper<Transaccion>() {{
-                    setTargetType(Transaccion.class);
-                }})
+                .fieldSetMapper(
+                        new BeanWrapperFieldSetMapper<Transaccion>() {{
+                            setTargetType(Transaccion.class);
+                        }}
+                )
                 .build();
     }
 
@@ -70,36 +92,51 @@ public class BatchConfig {
     }
 
     @Bean
-    public JpaItemWriter<TransaccionEntity> transaccionItemWriter(EntityManagerFactory entityManagerFactory) {
+    public JpaItemWriter<TransaccionEntity> transaccionItemWriter(
+            EntityManagerFactory entityManagerFactory) {
+
         return new JpaItemWriterBuilder<TransaccionEntity>()
                 .entityManagerFactory(entityManagerFactory)
                 .build();
     }
 
     @Bean
-    public Step transaccionStep(JobRepository jobRepository,
-                                PlatformTransactionManager transactionManager,
-                                FlatFileItemReader<Transaccion> reader,
-                                TransaccionProcessor processor,
-                                JpaItemWriter<TransaccionEntity> writer,
-                                CustomSkipListener skipListener,
-                                TaskExecutor taskExecutor) {
+    public Step transaccionStep(
+            JobRepository jobRepository,
+            PlatformTransactionManager transactionManager,
+            FlatFileItemReader<Transaccion> reader,
+            TransaccionProcessor processor,
+            JpaItemWriter<TransaccionEntity> writer,
+            CustomSkipListener skipListener,
+            TaskExecutor taskExecutor) {
+
         return new StepBuilder("transaccionStep", jobRepository)
-                .<Transaccion, TransaccionEntity>chunk(5, transactionManager) // Chunk de tamaño 5[cite: 1, 3]
+                .<Transaccion, TransaccionEntity>chunk(
+                        5,
+                        transactionManager
+                )
                 .reader(reader)
                 .processor(processor)
                 .writer(writer)
-                .faultTolerant()                                            // Tolerancia a fallos[cite: 1, 3]
-                .skip(Exception.class)                                      // Omitir excepciones de formato[cite: 2, 3]
-                .skipLimit(100)                                             // Límite de omisiones[cite: 2, 3]
-                .listener(skipListener)                                     // Auditoría con SkipListener[cite: 2, 3]
-                .taskExecutor(taskExecutor)                                 // Ejecución paralela en 3 hilos[cite: 1, 3]
+                .faultTolerant()
+                .skip(Exception.class)
+                .skipLimit(100)
+                .listener(skipListener)
+                .taskExecutor(taskExecutor)
                 .build();
     }
 
     @Bean
-    public Job importarTransaccionesJob(JobRepository jobRepository, Step transaccionStep) {
-        return new JobBuilder("importarTransaccionesJob", jobRepository)
+    public Job importarTransaccionesJob(
+            JobRepository jobRepository,
+            Step transaccionStep,
+            RendimientoJobListener rendimientoJobListener) {
+
+        return new JobBuilder(
+                "importarTransaccionesJob",
+                jobRepository
+        )
+                .listener(rendimientoJobListener)
                 .start(transaccionStep)
                 .build();
     }
@@ -110,15 +147,28 @@ public class BatchConfig {
 
     @Bean
     public FlatFileItemReader<Cuenta> cuentaItemReader() {
+
         return new FlatFileItemReaderBuilder<Cuenta>()
                 .name("cuentaReader")
-                .resource(new ClassPathResource("data/semana_2/intereses.csv"))
+                .resource(
+                        new ClassPathResource(
+                                "data/semana_2/intereses.csv"
+                        )
+                )
                 .delimited()
-                .names("cuentaId", "nombre", "saldo", "edad", "tipo")
+                .names(
+                        "cuentaId",
+                        "nombre",
+                        "saldo",
+                        "edad",
+                        "tipo"
+                )
                 .linesToSkip(1)
-                .fieldSetMapper(new BeanWrapperFieldSetMapper<Cuenta>() {{
-                    setTargetType(Cuenta.class);
-                }})
+                .fieldSetMapper(
+                        new BeanWrapperFieldSetMapper<Cuenta>() {{
+                            setTargetType(Cuenta.class);
+                        }}
+                )
                 .build();
     }
 
@@ -128,22 +178,29 @@ public class BatchConfig {
     }
 
     @Bean
-    public JpaItemWriter<CuentaEntity> cuentaItemWriter(EntityManagerFactory entityManagerFactory) {
+    public JpaItemWriter<CuentaEntity> cuentaItemWriter(
+            EntityManagerFactory entityManagerFactory) {
+
         return new JpaItemWriterBuilder<CuentaEntity>()
                 .entityManagerFactory(entityManagerFactory)
                 .build();
     }
 
     @Bean
-    public Step interesesStep(JobRepository jobRepository,
-                              PlatformTransactionManager transactionManager,
-                              FlatFileItemReader<Cuenta> cuentaItemReader,
-                              InteresesProcessor interesesProcessor,
-                              JpaItemWriter<CuentaEntity> cuentaItemWriter,
-                              CustomSkipListener skipListener,
-                              TaskExecutor taskExecutor) {
+    public Step interesesStep(
+            JobRepository jobRepository,
+            PlatformTransactionManager transactionManager,
+            FlatFileItemReader<Cuenta> cuentaItemReader,
+            InteresesProcessor interesesProcessor,
+            JpaItemWriter<CuentaEntity> cuentaItemWriter,
+            CustomSkipListener skipListener,
+            TaskExecutor taskExecutor) {
+
         return new StepBuilder("interesesStep", jobRepository)
-                .<Cuenta, CuentaEntity>chunk(5, transactionManager) // Chunk de tamaño 5[cite: 1, 3]
+                .<Cuenta, CuentaEntity>chunk(
+                        5,
+                        transactionManager
+                )
                 .reader(cuentaItemReader)
                 .processor(interesesProcessor)
                 .writer(cuentaItemWriter)
@@ -151,13 +208,21 @@ public class BatchConfig {
                 .skip(Exception.class)
                 .skipLimit(100)
                 .listener(skipListener)
-                .taskExecutor(taskExecutor)                                 // Ejecución paralela en 3 hilos[cite: 1, 3]
+                .taskExecutor(taskExecutor)
                 .build();
     }
 
     @Bean
-    public Job calcularInteresesJob(JobRepository jobRepository, Step interesesStep) {
-        return new JobBuilder("calcularInteresesJob", jobRepository)
+    public Job calcularInteresesJob(
+            JobRepository jobRepository,
+            Step interesesStep,
+            RendimientoJobListener rendimientoJobListener) {
+
+        return new JobBuilder(
+                "calcularInteresesJob",
+                jobRepository
+        )
+                .listener(rendimientoJobListener)
                 .start(interesesStep)
                 .build();
     }
@@ -168,15 +233,28 @@ public class BatchConfig {
 
     @Bean
     public FlatFileItemReader<CuentaAnual> cuentaAnualItemReader() {
+
         return new FlatFileItemReaderBuilder<CuentaAnual>()
                 .name("cuentaAnualReader")
-                .resource(new ClassPathResource("data/semana_2/cuentas_anuales.csv"))
+                .resource(
+                        new ClassPathResource(
+                                "data/semana_2/cuentas_anuales.csv"
+                        )
+                )
                 .delimited()
-                .names("cuentaId", "fecha", "transaccion", "monto", "descripcion")
+                .names(
+                        "cuentaId",
+                        "fecha",
+                        "transaccion",
+                        "monto",
+                        "descripcion"
+                )
                 .linesToSkip(1)
-                .fieldSetMapper(new BeanWrapperFieldSetMapper<CuentaAnual>() {{
-                    setTargetType(CuentaAnual.class);
-                }})
+                .fieldSetMapper(
+                        new BeanWrapperFieldSetMapper<CuentaAnual>() {{
+                            setTargetType(CuentaAnual.class);
+                        }}
+                )
                 .build();
     }
 
@@ -186,20 +264,27 @@ public class BatchConfig {
     }
 
     @Bean
-    public EstadoCuentaWriter estadoCuentaWriter(EntityManagerFactory entityManagerFactory) {
+    public EstadoCuentaWriter estadoCuentaWriter(
+            EntityManagerFactory entityManagerFactory) {
+
         return new EstadoCuentaWriter(entityManagerFactory);
     }
 
     @Bean
-    public Step estadosCuentaStep(JobRepository jobRepository,
-                                  PlatformTransactionManager transactionManager,
-                                  FlatFileItemReader<CuentaAnual> cuentaAnualItemReader,
-                                  EstadosCuentaProcessor estadosCuentaProcessor,
-                                  EstadoCuentaWriter estadoCuentaWriter,
-                                  CustomSkipListener skipListener,
-                                  TaskExecutor taskExecutor) {
+    public Step estadosCuentaStep(
+            JobRepository jobRepository,
+            PlatformTransactionManager transactionManager,
+            FlatFileItemReader<CuentaAnual> cuentaAnualItemReader,
+            EstadosCuentaProcessor estadosCuentaProcessor,
+            EstadoCuentaWriter estadoCuentaWriter,
+            CustomSkipListener skipListener,
+            TaskExecutor taskExecutor) {
+
         return new StepBuilder("estadosCuentaStep", jobRepository)
-                .<CuentaAnual, CuentaAnual>chunk(5, transactionManager) // Chunk de tamaño 5[cite: 1, 3]
+                .<CuentaAnual, CuentaAnual>chunk(
+                        5,
+                        transactionManager
+                )
                 .reader(cuentaAnualItemReader)
                 .processor(estadosCuentaProcessor)
                 .writer(estadoCuentaWriter)
@@ -207,13 +292,21 @@ public class BatchConfig {
                 .skip(Exception.class)
                 .skipLimit(100)
                 .listener(skipListener)
-                .taskExecutor(taskExecutor)                                 // Ejecución paralela en 3 hilos[cite: 1, 3]
+                .taskExecutor(taskExecutor)
                 .build();
     }
 
     @Bean
-    public Job generarEstadosCuentaJob(JobRepository jobRepository, Step estadosCuentaStep) {
-        return new JobBuilder("generarEstadosCuentaJob", jobRepository)
+    public Job generarEstadosCuentaJob(
+            JobRepository jobRepository,
+            Step estadosCuentaStep,
+            RendimientoJobListener rendimientoJobListener) {
+
+        return new JobBuilder(
+                "generarEstadosCuentaJob",
+                jobRepository
+        )
+                .listener(rendimientoJobListener)
                 .start(estadosCuentaStep)
                 .build();
     }
